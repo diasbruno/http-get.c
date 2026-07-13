@@ -23,12 +23,18 @@
         ok: 1 or 0,
         status: response status code,
         data: response text/data,
-        size: size of data
+        size: size of data,
+        code: curl error code
     }
+
+  Requests use a 30 second overall timeout and a 10 second connect timeout by
+  default. A timeout leaves `ok` at `0` and sets `code` to
+  `CURLE_OPERATION_TIMEDOUT`.
 
 ### `int http_get_file(const char *url, const char *file)`
 
-  Perform an HTTP GET request on `url` and save the response to `file`.  Returns `0` on success and `-1` on failures.
+  Perform an HTTP GET request on `url` and save the response to `file`. Returns
+  `0` on success, `-2` on timeout, and `-1` on other failures.
 
 ### `void http_get_free(http_get_response_t *res)`
 

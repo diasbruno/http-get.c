@@ -11,14 +11,18 @@
 #define HTTP_GET_H 1
 
 #include <stdlib.h>
+#include <curl/curl.h>
 
 #define HTTP_GET_VERSION "0.4.0"
+#define HTTP_GET_TIMEOUT 30L
+#define HTTP_GET_CONNECT_TIMEOUT 10L
 
 typedef struct {
   char *data;
   size_t size;
   long status;
   int ok;
+  CURLcode code;
 } http_get_response_t;
 
 http_get_response_t *http_get(const char *);

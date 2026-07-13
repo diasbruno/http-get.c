@@ -7,6 +7,7 @@
 //
 
 #include <curl/curl.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include "http-get.h"
@@ -40,27 +41,39 @@ static size_t http_get_cb(void *contents, size_t size, size_t nmemb, void *userp
   return realsize;
 }
 
-http_get_response_t *http_get_shared(const char *url, CURLSH *share) {
-  CURL *req = curl_easy_init();
-
-  http_get_response_t *res = malloc(sizeof(http_get_response_t));
-  memset(res, 0, sizeof(http_get_response_t));
-
+static void http_get_configure(CURL *req, CURLSH *share) {
   if (share) {
     curl_easy_setopt(req, CURLOPT_SHARE, share);
   }
 
-  curl_easy_setopt(req, CURLOPT_URL, url);
   curl_easy_setopt(req, CURLOPT_HTTPGET, 1);
   curl_easy_setopt(req, CURLOPT_FOLLOWLOCATION, 1);
+  curl_easy_setopt(req, CURLOPT_NOSIGNAL, 1);
+  curl_easy_setopt(req, CURLOPT_CONNECTTIMEOUT, HTTP_GET_CONNECT_TIMEOUT);
+  curl_easy_setopt(req, CURLOPT_TIMEOUT, HTTP_GET_TIMEOUT);
+}
+
+http_get_response_t *http_get_shared(const char *url, CURLSH *share) {
+  CURL *req = curl_easy_init();
+  if (!req) return NULL;
+
+  http_get_response_t *res = malloc(sizeof(http_get_response_t));
+  if (!res) {
+    curl_easy_cleanup(req);
+    return NULL;
+  }
+  memset(res, 0, sizeof(http_get_response_t));
+
+  curl_easy_setopt(req, CURLOPT_URL, url);
+  http_get_configure(req, share);
   curl_easy_setopt(req, CURLOPT_WRITEFUNCTION, http_get_cb);
   curl_easy_setopt(req, CURLOPT_WRITEDATA, (void *) res);
   curl_easy_setopt(req, CURLOPT_USERAGENT, "http-get.c/"HTTP_GET_VERSION);
 
-  int c = curl_easy_perform(req);
+  res->code = curl_easy_perform(req);
 
   curl_easy_getinfo(req, CURLINFO_RESPONSE_CODE, &res->status);
-  res->ok = (200 == res->status && CURLE_ABORTED_BY_CALLBACK != c) ? 1 : 0;
+  res->ok = (200 == res->status && CURLE_OK == res->code) ? 1 : 0;
   curl_easy_cleanup(req);
 
   return res;
@@ -93,18 +106,16 @@ int http_get_file_shared(const char *url, const char *file, CURLSH *share) {
   if (!req) return -1;
 
   FILE *fp = fopen(file, "wb");
-  if (!fp) return -1;
-
-  if (share) {
-    curl_easy_setopt(req, CURLOPT_SHARE, share);
+  if (!fp) {
+    curl_easy_cleanup(req);
+    return -1;
   }
 
   curl_easy_setopt(req, CURLOPT_URL, url);
-  curl_easy_setopt(req, CURLOPT_HTTPGET, 1);
-  curl_easy_setopt(req, CURLOPT_FOLLOWLOCATION, 1);
+  http_get_configure(req, share);
   curl_easy_setopt(req, CURLOPT_WRITEFUNCTION, http_get_file_cb);
   curl_easy_setopt(req, CURLOPT_WRITEDATA, fp);
-  int res = curl_easy_perform(req);
+  CURLcode res = curl_easy_perform(req);
 
   long status;
   curl_easy_getinfo(req, CURLINFO_RESPONSE_CODE, &status);
@@ -112,7 +123,8 @@ int http_get_file_shared(const char *url, const char *file, CURLSH *share) {
   curl_easy_cleanup(req);
   fclose(fp);
 
-  return (200 == status && CURLE_ABORTED_BY_CALLBACK != res) ? 0 : -1;
+  if (CURLE_OPERATION_TIMEDOUT == res) return -2;
+  return (200 == status && CURLE_OK == res) ? 0 : -1;
 }
 
 int http_get_file(const char *url, const char *file) {
